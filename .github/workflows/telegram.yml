@@ -1,0 +1,43 @@
+name: Publish to Telegram
+on:
+  push:
+    branches: [main]
+    paths: ['telegram/post.json']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Send approved post
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          from pathlib import Path
+          post = json.loads(Path('telegram/post.json').read_text(encoding='utf-8'))
+          token = os.environ.get('BOT_TOKEN')
+          if not token:
+              raise SystemExit('Missing TELEGRAM_BOT_TOKEN')
+          payload = {'chat_id': '@read_rk_book'}
+          if post.get('photo'):
+              method = 'sendPhoto'
+              payload.update(photo=post['photo'], caption=post['text'])
+          else:
+              method = 'sendMessage'
+              payload.update(text=post['text'])
+          req = urllib.request.Request('https://api.telegram.org/bot'+token+'/'+method, data=json.dumps(payload).encode(), headers={'Content-Type':'application/json'})
+          try:
+              with urllib.request.urlopen(req, timeout=30) as response:
+                  result = json.load(response)
+          except urllib.error.HTTPError as error:
+              result = json.load(error)
+          except Exception:
+              raise SystemExit('Telegram connection failed') from None
+          if not result.get('ok'):
+              raise SystemExit('Telegram rejected request: '+str(result.get('error_code'))+' '+str(result.get('description','')).replace(token,'[masked]'))
+          print('Published message ID:', result['result']['message_id'])
+          PY

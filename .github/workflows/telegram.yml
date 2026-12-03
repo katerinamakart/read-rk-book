@@ -2,7 +2,7 @@ name: Publish to Telegram
 on:
   push:
     branches: [main]
-    paths: ['telegram/post.json']
+    paths: ['telegram/post.json', '.github/workflows/telegram.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,12 +16,14 @@ jobs:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         run: |
           python3 - <<'PY'
-          import json, os, urllib.request, urllib.error
+          import json, os, re, urllib.request, urllib.error
           from pathlib import Path
           post = json.loads(Path('telegram/post.json').read_text(encoding='utf-8'))
-          token = os.environ.get('BOT_TOKEN')
+          token = os.environ.get('BOT_TOKEN', '').strip()
           if not token:
               raise SystemExit('Missing TELEGRAM_BOT_TOKEN')
+          if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+', token):
+              raise SystemExit('Invalid token format: copy only the BotFather token, without quotes or labels')
           payload = {'chat_id': '@read_rk_book'}
           if post.get('photo'):
               method = 'sendPhoto'
@@ -35,8 +37,10 @@ jobs:
                   result = json.load(response)
           except urllib.error.HTTPError as error:
               result = json.load(error)
-          except Exception:
-              raise SystemExit('Telegram connection failed') from None
+          except urllib.error.URLError as error:
+              raise SystemExit('Telegram network error: '+type(error.reason).__name__) from None
+          except Exception as error:
+              raise SystemExit('Telegram request error: '+type(error).__name__) from None
           if not result.get('ok'):
               raise SystemExit('Telegram rejected request: '+str(result.get('error_code'))+' '+str(result.get('description','')).replace(token,'[masked]'))
           print('Published message ID:', result['result']['message_id'])

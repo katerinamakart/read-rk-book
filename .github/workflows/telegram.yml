@@ -25,7 +25,15 @@ jobs:
           if not re.fullmatch(r'[0-9]+:[A-Za-z0-9_-]+', token):
               raise SystemExit('Invalid token format: copy only the BotFather token, without quotes or labels')
           payload = {'chat_id': '@read_rk_book'}
-          if post.get('photo'):
+          if post.get('parse_mode') == 'HTML':
+              payload['parse_mode'] = 'HTML'
+          if 'edit_message_id' in post:
+              message_id = post['edit_message_id']
+              if type(message_id) is not int or message_id < 1 or post.get('photo'):
+                  raise SystemExit('Invalid text edit target')
+              method = 'editMessageText'
+              payload.update(message_id=message_id, text=post['text'])
+          elif post.get('photo'):
               method = 'sendPhoto'
               payload.update(photo=post['photo'], caption=post['text'])
           else:
@@ -43,5 +51,5 @@ jobs:
               raise SystemExit('Telegram request error: '+type(error).__name__) from None
           if not result.get('ok'):
               raise SystemExit('Telegram rejected request: '+str(result.get('error_code'))+' '+str(result.get('description','')).replace(token,'[masked]'))
-          print('Published message ID:', result['result']['message_id'])
+          print('Edited message ID:' if method == 'editMessageText' else 'Published message ID:', result['result']['message_id'])
           PY

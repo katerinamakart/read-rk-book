@@ -16,7 +16,7 @@ jobs:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         run: |
           python3 - <<'PY'
-          import json, os, re, urllib.request, urllib.error
+          import json, os, re, urllib.request, urllib.error, uuid
           from pathlib import Path
           post = json.loads(Path('telegram/post.json').read_text(encoding='utf-8'))
           token = os.environ.get('BOT_TOKEN', '').strip()
@@ -27,7 +27,30 @@ jobs:
           payload = {'chat_id': '@read_rk_book'}
           if post.get('parse_mode') == 'HTML':
               payload['parse_mode'] = 'HTML'
-          if 'edit_message_id' in post:
+          attachments = {}
+          if post.get('photos'):
+              if post.get('photo') or 'edit_message_id' in post:
+                  raise SystemExit('Album cannot combine with single photo or edit')
+              photos = post['photos']
+              if not isinstance(photos, list) or not 2 <= len(photos) <= 10:
+                  raise SystemExit('Album must contain 2 to 10 photos')
+              method = 'sendMediaGroup'
+              media = []
+              for i, filename in enumerate(photos):
+                  path = Path(filename).resolve()
+                  if not path.is_relative_to(Path('telegram').resolve()) or not path.is_file() or path.suffix.lower() not in ('.jpg', '.jpeg', '.png'):
+                      raise SystemExit('Invalid local album photo')
+                  field = 'photo'+str(i)
+                  attachments[field] = (path, 'image/png' if path.suffix.lower() == '.png' else 'image/jpeg')
+                  item = {'type':'photo', 'media':'attach://'+field}
+                  if i == 0:
+                      item['caption'] = post['text']
+                      if post.get('parse_mode') == 'HTML':
+                          item['parse_mode'] = 'HTML'
+                  media.append(item)
+              payload.pop('parse_mode', None)
+              payload['media'] = json.dumps(media, ensure_ascii=False)
+          elif 'edit_message_id' in post:
               message_id = post['edit_message_id']
               if type(message_id) is not int or message_id < 1:
                   raise SystemExit('Invalid message edit target')
@@ -43,7 +66,22 @@ jobs:
           else:
               method = 'sendMessage'
               payload.update(text=post['text'])
-          req = urllib.request.Request('https://api.telegram.org/bot'+token+'/'+method, data=json.dumps(payload).encode(), headers={'Content-Type':'application/json'})
+          if attachments:
+              boundary = uuid.uuid4().hex
+              body = bytearray()
+              for key, value in payload.items():
+                  body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'.encode())
+              for key, (path, mime) in attachments.items():
+                  body.extend(f'--{boundary}\r\nContent-Disposition: form-data; name="{key}"; filename="{path.name}"\r\nContent-Type: {mime}\r\n\r\n'.encode())
+                  body.extend(path.read_bytes())
+                  body.extend(b'\r\n')
+              body.extend(f'--{boundary}--\r\n'.encode())
+              data = bytes(body)
+              headers = {'Content-Type':'multipart/form-data; boundary='+boundary}
+          else:
+              data = json.dumps(payload).encode()
+              headers = {'Content-Type':'application/json'}
+          req = urllib.request.Request('https://api.telegram.org/bot'+token+'/'+method, data=data, headers=headers)
           try:
               with urllib.request.urlopen(req, timeout=30) as response:
                   result = json.load(response)
@@ -55,5 +93,8 @@ jobs:
               raise SystemExit('Telegram request error: '+type(error).__name__) from None
           if not result.get('ok'):
               raise SystemExit('Telegram rejected request: '+str(result.get('error_code'))+' '+str(result.get('description','')).replace(token,'[masked]'))
-          print('Edited message ID:' if method in ('editMessageText', 'editMessageCaption') else 'Published message ID:', result['result']['message_id'])
+          if method == 'sendMediaGroup':
+              print('Published album message IDs:', ', '.join(str(item['message_id']) for item in result['result']))
+          else:
+              print('Edited message ID:' if method in ('editMessageText', 'editMessageCaption') else 'Published message ID:', result['result']['message_id'])
           PY

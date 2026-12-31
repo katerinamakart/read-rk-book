@@ -54,7 +54,14 @@ jobs:
               message_id = post['edit_message_id']
               if type(message_id) is not int or message_id < 1:
                   raise SystemExit('Invalid message edit target')
-              if post.get('photo'):
+              if isinstance(post.get('photo'), str) and post['photo']:
+                  method = 'editMessageMedia'
+                  media = {'type':'photo', 'media':post['photo'], 'caption':post['text']}
+                  if post.get('parse_mode') == 'HTML':
+                      media['parse_mode'] = 'HTML'
+                  payload.pop('parse_mode', None)
+                  payload.update(message_id=message_id, media=media)
+              elif post.get('photo'):
                   method = 'editMessageCaption'
                   payload.update(message_id=message_id, caption=post['text'])
               else:
@@ -96,5 +103,5 @@ jobs:
           if method == 'sendMediaGroup':
               print('Published album message IDs:', ', '.join(str(item['message_id']) for item in result['result']))
           else:
-              print('Edited message ID:' if method in ('editMessageText', 'editMessageCaption') else 'Published message ID:', result['result']['message_id'])
+              print('Edited message ID:' if method in ('editMessageText', 'editMessageCaption', 'editMessageMedia') else 'Published message ID:', result['result']['message_id'])
           PY

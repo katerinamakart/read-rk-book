@@ -67,6 +67,13 @@ jobs:
               else:
                   method = 'editMessageText'
                   payload.update(message_id=message_id, text=post['text'])
+          elif post.get('video'):
+              method = 'sendVideo'
+              path = Path(post['video']).resolve()
+              if not path.is_relative_to(Path('telegram').resolve()) or not path.is_file() or path.suffix.lower() != '.mp4':
+                  raise SystemExit('Invalid local video')
+              payload.update(caption=post['text'], supports_streaming='true')
+              attachments['video'] = (path, 'video/mp4')
           elif post.get('photo'):
               method = 'sendPhoto'
               payload.update(photo=post['photo'], caption=post['text'])
